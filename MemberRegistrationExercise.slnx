@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CrmMockServer/CrmMockServer.csproj" />
+  <Project Path="FunctionApp/FunctionApp.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+</Solution>
