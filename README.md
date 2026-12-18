@@ -1,40 +1,264 @@
 # Member Registration Azure Function
 
-This solution demonstrates an Azure Functions HTTP integration layer between CRM
-registration JSON and a legacy membership system's JSON contract.
+## 1. Project Overview
 
-## Run locally
+This project demonstrates a lightweight integration layer built using **C#/.NET
+and Azure Functions (HTTP Trigger)**.
 
-1. Start Azure Functions Core Tools from this folder:
-   `cd MemberRegistrationExercise/FunctionApp`
-2. Run:
-   `func start`
-3. Send the request in `MemberRegistration.http`, or use:
+It receives a member registration JSON payload from a CRM system (simulated
+using an HTTP request), validates the incoming data, transforms it into the
+legacy membership system's expected JSON contract, and returns the transformed
+payload.
 
-```bash
-curl -X POST "http://localhost:7071/api/registrations/translate" ^
-  -H "Content-Type: application/json" ^
-  -d "{\"firstName\":\"Alex\",\"lastName\":\"Nguyen\",\"dateOfBirth\":\"1990-04-12\",\"email\":\"alex.nguyen@example.com\",\"membershipType\":\"Single\",\"registeredAt\":\"2026-06-01T09:00:00Z\"}"
+The solution demonstrates:
+
+- HTTP-triggered Azure Functions.
+- JSON deserialization and serialization using `System.Text.Json`.
+- Input validation and business rule enforcement.
+- Data mapping between different API contracts.
+- Date format conversion.
+- Automated testing.
+
+## 2. Integration Architecture
+
+```text
+CRM Registration
+       |
+       | HTTP POST (JSON)
+       v
+Azure Function (HTTP Trigger)
+       |
+       v
+Deserialize CRM JSON ---- invalid JSON ----> HTTP 400
+       |
+       v
+Validate Input ---------- invalid input ----> HTTP 400
+       |
+       v
+Map CRM Fields to Legacy Contract
+       |
+       v
+Serialize Legacy JSON
+       |
+       v
+Return Transformed JSON (HTTP 200)
 ```
 
-## Run automated tests
+The current implementation receives and transforms registrations. It does not
+call a live legacy membership API.
 
-From `MemberRegistrationExercise`:
+## 3. Data Transformation
 
-```bash
+Example CRM registration:
+
+```json
+{
+  "firstName": "Alex",
+  "lastName": "Nguyen",
+  "dateOfBirth": "1990-04-12",
+  "email": "alex.nguyen@example.com",
+  "membershipType": "Single",
+  "registeredAt": "2026-06-01T09:00:00Z"
+}
+```
+
+Resulting legacy payload:
+
+```json
+{
+  "member": {
+    "given_name": "Alex",
+    "family_name": "Nguyen",
+    "dob": "12/04/1990",
+    "contact": {
+      "email": "alex.nguyen@example.com"
+    },
+    "plan_code": "S",
+    "source": "MILKYWAY"
+  }
+}
+```
+
+### Field Mapping
+
+| CRM field | Legacy field | Transformation |
+| --- | --- | --- |
+| `firstName` | `member.given_name` | Rename |
+| `lastName` | `member.family_name` | Rename |
+| `dateOfBirth` | `member.dob` | Format as `dd/MM/yyyy` |
+| `email` | `member.contact.email` | Nest under `contact` |
+| `membershipType` | `member.plan_code` | Map to legacy plan code |
+| Not provided | `member.source` | Fixed value: `MILKYWAY` |
+
+`registeredAt` is not included in the legacy contract and is not mapped.
+
+### Membership Plan Mapping
+
+| CRM membership type | Legacy plan code |
+| --- | --- |
+| Single | S |
+| Couple | C |
+| Family | F |
+
+## 4. Input Validation
+
+The registration is validated before the legacy payload is created.
+
+| Field | Validation |
+| --- | --- |
+| `firstName` | Required; cannot be empty or whitespace |
+| `lastName` | Required; cannot be empty or whitespace |
+| `dateOfBirth` | Required; must be a valid date in an accepted format |
+| `email` | Required; must have a plausible email format |
+| `membershipType` | Required; must be Single, Couple or Family |
+
+Membership types are matched without regard to case. Accepted date formats are
+`yyyy-MM-dd`, `dd/MM/yyyy` and `MM/dd/yyyy`. Ambiguous slash-separated dates
+are interpreted as `dd/MM/yyyy` because that format is tried first.
+
+Invalid input returns HTTP 400 with error details. Malformed JSON is also
+handled with HTTP 400, and unexpected JSON fields are ignored.
+
+## 5. Technology Stack
+
+- C# / .NET 8
+- Azure Functions v4 (.NET isolated worker)
+- HTTP trigger with ASP.NET Core `HttpRequest` and `IActionResult`
+- `System.Text.Json`
+- xUnit
+
+## 6. Run Locally
+
+### Prerequisites
+
+- .NET 8 SDK
+- Azure Functions Core Tools v4
+- Visual Studio Code or another HTTP client
+
+Create `FunctionApp\local.settings.json` if it does not already exist:
+
+```json
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated"
+  }
+}
+```
+
+This file is ignored by Git. `UseDevelopmentStorage=true` refers to Azurite;
+start Azurite if local storage is needed by your Functions host.
+
+### Start the Azure Function
+
+From the repository root:
+
+```powershell
+cd FunctionApp
+func start
+```
+
+The local endpoint is:
+
+```text
+POST http://localhost:7071/api/registrations/translate
+```
+
+The trigger uses function-level authorization. Core Tools normally bypasses
+the function key requirement locally; a deployed function requires a key.
+
+### Test the Endpoint
+
+Send the request in [MemberRegistration.http](FunctionApp/MemberRegistration.http)
+using an HTTP client, or run this in PowerShell:
+
+```powershell
+$body = @{
+    firstName = "Alex"
+    lastName = "Nguyen"
+    dateOfBirth = "1990-04-12"
+    email = "alex.nguyen@example.com"
+    membershipType = "Single"
+    registeredAt = "2026-06-01T09:00:00Z"
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+    -Uri "http://localhost:7071/api/registrations/translate" `
+    -ContentType "application/json" -Body $body
+```
+
+The function returns the transformed legacy JSON payload.
+
+## 7. Automated Tests
+
+From the repository root:
+
+```powershell
 dotnet test
 ```
 
-## Real outbound integration
+The tests cover successful mapping, missing or empty required fields, invalid
+email and membership types, plan-code mapping, date conversion, invalid dates
+and unexpected additional JSON fields.
 
-The current endpoint returns the legacy payload; it does not call a live legacy API.
-A production implementation should:
+## 8. Real Outbound API Integration (Production Considerations)
 
-- Store the legacy API base URL in Azure App Configuration or Function App settings.
-- Store credentials or API keys in Azure Key Vault and access them through managed identity.
-- Require Azure AD or API-level authentication where appropriate.
-- Use `HttpClient` with a finite timeout and retry transient HTTP/network failures.
-- Use an exponential retry policy with jitter and a retry limit.
-- Record correlation and request identifiers in Application Insights.
-- Do not log membership or personal data unnecessarily.
-- Use a circuit breaker for prolonged upstream failures.
+The current function returns the transformed payload. To forward it to a real
+legacy API, the following would be production enhancements, not existing
+functionality:
+
+### HTTP Client and Configuration
+
+- Register a typed `HttpClient` using `IHttpClientFactory`.
+- Store the legacy API HTTPS base URL in Function App settings or Azure App Configuration.
+- Set a finite request timeout and pass through the request cancellation token.
+- Check the legacy API response and report failures explicitly.
+
+### Authentication and Security
+
+- Use the authentication required by the legacy API, such as OAuth 2.0 where supported.
+- Use managed identity to obtain an access token where supported, or to access
+  credentials stored in Azure Key Vault.
+- Keep secrets out of application code and logs, and use HTTPS.
+
+### Retry and Resilience
+
+- Retry transient network errors, HTTP 429 or selected 5xx responses with a
+  maximum attempt count, exponential backoff and jitter; respect `Retry-After`.
+- Do not retry validation or authentication failures.
+- Retry registration POSTs only if the legacy API supports an idempotency key
+  or another reliable deduplication mechanism, to avoid duplicate members.
+- Consider a circuit breaker for prolonged downstream outages.
+
+### Logging and Monitoring
+
+- Use Application Insights to monitor processing outcomes and integration failures.
+- Record correlation identifiers without logging sensitive member data or credentials.
+
+### Proposed Production Integration Flow
+
+```text
+CRM Registration
+       |
+       v
+Azure Function
+       |
+       v
+Validate and Transform JSON
+       |
+       v
+Authenticate and POST via HttpClient
+       |
+       v
+Handle Legacy API Response
+       |
+       v
+Return Result to Caller
+```
+
+## 9. Design Approach
+
+HTTP request handling is separated from validation and data transformation. The
+translation service can therefore be tested independently of the Azure Functions
+host, and changes to either data contract can be addressed in the integration layer.
