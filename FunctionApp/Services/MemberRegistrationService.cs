@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Net.Mail;
-using FunctionApp.Models;
+using MemberRegistration.Models;
 
-namespace FunctionApp.Services;
+namespace MemberRegistration.Services;
 
 public sealed class MemberRegistrationService : IMemberRegistrationService
 {
@@ -16,7 +16,6 @@ public sealed class MemberRegistrationService : IMemberRegistrationService
     private static readonly string[] AcceptedDateFormats =
     [
         "yyyy-MM-dd",
-        "dd/MM/yyyy",
         "MM/dd/yyyy"
     ];
 
@@ -61,7 +60,7 @@ public sealed class MemberRegistrationService : IMemberRegistrationService
         {
             errors.Add(new FieldError(
                 "dateOfBirth",
-                "dateOfBirth must be a valid date."));
+                "dateOfBirth must be a valid date in yyyy-MM-dd or MM/dd/yyyy format."));
         }
 
         string? planCode = null;
@@ -90,8 +89,7 @@ public sealed class MemberRegistrationService : IMemberRegistrationService
                 FamilyName = lastName!,
                 Dob = formattedDob!,
                 Contact = new LegacyContactModel { Email = email! },
-                PlanCode = planCode!,
-                Source = "MILKYWAY"
+                PlanCode = planCode!
             }
         };
 
@@ -102,7 +100,7 @@ public sealed class MemberRegistrationService : IMemberRegistrationService
     {
         formattedDob = null;
 
-        if (!DateTime.TryParseExact(
+        if (!DateOnly.TryParseExact(
                 rawDate,
                 AcceptedDateFormats,
                 CultureInfo.InvariantCulture,

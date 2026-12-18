@@ -1,6 +1,4 @@
-namespace FunctionApp.Models;
-
-public sealed record FieldError(string Field, string Message);
+namespace MemberRegistration.Models;
 
 public sealed record TranslationOutcome
 {

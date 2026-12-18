@@ -47,6 +47,13 @@ Return Transformed JSON (HTTP 200)
 The current implementation receives and transforms registrations. It does not
 call a live legacy membership API.
 
+### Project Structure
+
+- [FunctionApp/Functions](FunctionApp/Functions): HTTP request handling.
+- [FunctionApp/Services](FunctionApp/Services): validation and translation.
+- [FunctionApp/Models](FunctionApp/Models): CRM, legacy and error contracts.
+- [Tests](Tests): service and function tests.
+
 ## 3. Data Transformation
 
 Example CRM registration:
@@ -112,12 +119,27 @@ The registration is validated before the legacy payload is created.
 | `email` | Required; must have a plausible email format |
 | `membershipType` | Required; must be Single, Couple or Family |
 
-Membership types are matched without regard to case. Accepted date formats are
-`yyyy-MM-dd`, `dd/MM/yyyy` and `MM/dd/yyyy`. Ambiguous slash-separated dates
-are interpreted as `dd/MM/yyyy` because that format is tried first.
+Membership types are matched without regard to case. Accepted date of birth
+formats are `yyyy-MM-dd` and `MM/dd/yyyy`; slash-separated input is always
+interpreted as month/day/year. The output is formatted as `dd/MM/yyyy`; for
+example, `04/05/1990` becomes `05/04/1990`. Required fields are trimmed before
+validation and mapping.
 
-Invalid input returns HTTP 400 with error details. Malformed JSON is also
-handled with HTTP 400, and unexpected JSON fields are ignored.
+CRM property names are matched case-insensitively and unexpected JSON fields
+are ignored. Invalid input returns HTTP 400 and can contain multiple field
+errors. An empty body and a JSON `null` body return a body validation error;
+malformed JSON returns HTTP 400 with `error` set to `Invalid JSON`.
+
+For example, a null request body returns:
+
+```json
+{
+  "error": "Validation failed",
+  "errors": [
+    { "field": "body", "message": "Request payload cannot be null." }
+  ]
+}
+```
 
 ## 5. Technology Stack
 
@@ -131,8 +153,9 @@ handled with HTTP 400, and unexpected JSON fields are ignored.
 
 ### Prerequisites
 
-- .NET 8 SDK
+- .NET 8 SDK or later, with the .NET 8 runtime
 - Azure Functions Core Tools v4
+- Azurite for local storage when using the settings below
 - Visual Studio Code or another HTTP client
 
 Create `FunctionApp\local.settings.json` if it does not already exist:
@@ -156,7 +179,7 @@ From the repository root:
 
 ```powershell
 cd FunctionApp
-func start
+func start --port 7071
 ```
 
 The local endpoint is:
@@ -167,6 +190,8 @@ POST http://localhost:7071/api/registrations/translate
 
 The trigger uses function-level authorization. Core Tools normally bypasses
 the function key requirement locally; a deployed function requires a key.
+The checked-in launch profile specifies port `7195`; use that port when
+launching with the profile rather than the command above.
 
 ### Test the Endpoint
 
@@ -195,18 +220,29 @@ The function returns the transformed legacy JSON payload.
 From the repository root:
 
 ```powershell
-dotnet test
+dotnet test .\Tests\Tests.csproj
 ```
 
-The tests cover successful mapping, missing or empty required fields, invalid
-email and membership types, plan-code mapping, date conversion, invalid dates
-and unexpected additional JSON fields.
+Specifying the test project also works with SDK 8, which does not support the
+repository's `.slnx` solution format.
+
+[MemberRegistrationServiceTests.cs](Tests/MemberRegistrationServiceTests.cs)
+covers validation and mapping.
+[MemberRegistrationFunctionTests.cs](Tests/MemberRegistrationFunctionTests.cs)
+calls the function directly to test request and response handling; it does not
+start the Functions host or test authorization. The tests also compare the
+serialized legacy payload against its JSON contract.
 
 ## 8. Real Outbound API Integration (Production Considerations)
 
 The current function returns the transformed payload. To forward it to a real
 legacy API, the following would be production enhancements, not existing
 functionality:
+
+For a future integration, API Management could provide an API front door and
+Service Bus could queue the handoff if asynchronous delivery is needed. Event
+Grid could notify other systems after a member is registered, while Logic Apps
+could orchestrate connector-based workflows. None are implemented here.
 
 ### HTTP Client and Configuration
 
@@ -231,10 +267,10 @@ functionality:
   or another reliable deduplication mechanism, to avoid duplicate members.
 - Consider a circuit breaker for prolonged downstream outages.
 
-### Logging and Monitoring
+### Logging
 
-- Use Application Insights to monitor processing outcomes and integration failures.
-- Record correlation identifiers without logging sensitive member data or credentials.
+- Record correlation identifiers and outcomes, but do not log member names,
+  email addresses, dates of birth, or credentials.
 
 ### Proposed Production Integration Flow
 

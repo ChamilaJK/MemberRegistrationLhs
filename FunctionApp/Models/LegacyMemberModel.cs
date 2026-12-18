@@ -1,15 +1,11 @@
 using System.Text.Json.Serialization;
 
-namespace FunctionApp.Models;
-
-public sealed record LegacyMemberEnvelope
-{
-    [JsonPropertyName("member")]
-    public required LegacyMemberModel Member { get; init; }
-}
+namespace MemberRegistration.Models;
 
 public sealed record LegacyMemberModel
 {
+    private const string DefaultSource = "MILKYWAY";
+
     [JsonPropertyName("given_name")]
     public required string GivenName { get; init; }
 
@@ -26,11 +22,5 @@ public sealed record LegacyMemberModel
     public required string PlanCode { get; init; }
 
     [JsonPropertyName("source")]
-    public string Source { get; init; } = "MILKYWAY";
-}
-
-public sealed record LegacyContactModel
-{
-    [JsonPropertyName("email")]
-    public required string Email { get; init; }
+    public string Source { get; init; } = DefaultSource;
 }

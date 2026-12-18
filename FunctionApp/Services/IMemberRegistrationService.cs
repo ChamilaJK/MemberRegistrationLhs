@@ -1,6 +1,6 @@
-using FunctionApp.Models;
+using MemberRegistration.Models;
 
-namespace FunctionApp.Services;
+namespace MemberRegistration.Services;
 
 public interface IMemberRegistrationService
 {
